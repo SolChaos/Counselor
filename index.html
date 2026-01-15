@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Counselor Meeting Scheduler</title>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    
+    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap');
+    
+    * {
+      font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+    }
+    
+    .gradient-bg {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    }
+    
+    .card {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+    }
+    
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 16px 24px;
+      border-radius: 8px;
+      color: white;
+      font-weight: 500;
+      opacity: 0;
+      transform: translateY(-20px);
+      transition: all 0.3s ease;
+      z-index: 1000;
+    }
+    
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    
+    .toast.success {
+      background: #10b981;
+    }
+    
+    .toast.error {
+      background: #ef4444;
+    }
+    
+    .loading-spinner {
+      border: 3px solid rgba(255, 255, 255, 0.3);
+      border-top: 3px solid white;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      animation: spin 0.8s linear infinite;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+ </head>
+ <body class="h-full">
+  <div id="app" class="w-full h-full gradient-bg overflow-auto">
+   <div class="min-h-full py-12 px-4">
+    <div class="max-w-4xl mx-auto"><!-- Form Section -->
+     <div id="form-section" class="card p-8 mb-8">
+      <h2 id="form-title" class="text-3xl font-bold text-gray-800 mb-2">Schedule a Meeting</h2>
+      <p id="form-description" class="text-gray-600 mb-8">Request a meeting with your counselor</p>
+      <form id="meeting-form">
+       <div class="mb-6"><label for="student-name" class="block text-gray-700 font-semibold mb-2">Your Name *</label> <input type="text" id="student-name" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500">
+       </div>
+       <div class="mb-6"><label for="student-id" class="block text-gray-700 font-semibold mb-2">Student ID *</label> <input type="text" id="student-id" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500">
+       </div>
+       <div class="mb-6"><label for="counselor-select" class="block text-gray-700 font-semibold mb-2">Select Counselor *</label> <select id="counselor-select" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"> <option value="">Choose a counselor...</option> <option value="Dr. Sarah Johnson">Dr. Sarah Johnson</option> <option value="Mr. Michael Chen">Mr. Michael Chen</option> <option value="Ms. Emily Rodriguez">Ms. Emily Rodriguez</option> <option value="Dr. James Anderson">Dr. James Anderson</option> </select>
+       </div>
+       <div class="mb-6"><label for="situation" class="block text-gray-700 font-semibold mb-2">Describe Your Situation *</label> <textarea id="situation" required rows="5" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Please explain why you'd like to meet..."></textarea>
+       </div><button type="submit" id="submit-btn" class="w-full bg-purple-600 hover:bg-purple-700 text-white px-6 py-4 rounded-lg font-semibold text-lg transition-colors flex items-center justify-center gap-3"> <span id="submit-text">Submit Request</span>
+        <div id="submit-spinner" class="loading-spinner" style="display: none;"></div></button>
+      </form>
+     </div><!-- Submissions List (For Counselors) -->
+     <div id="submissions-section" class="card p-8">
+      <h2 class="text-3xl font-bold text-gray-800 mb-6">Meeting Requests</h2>
+      <div id="submissions-list" class="space-y-4">
+       <p class="text-gray-500 text-center py-8">No meeting requests yet</p>
+      </div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div id="toast" class="toast"></div>
+  <script>
+    const defaultConfig = {
+      form_title: "Schedule a Meeting",
+      form_description: "Request a meeting with your counselor",
+      submit_button_text: "Submit Request",
+      primary_color: "#667eea",
+      secondary_color: "#764ba2",
+      card_background: "#ffffff",
+      text_color: "#1f2937",
+      button_color: "#7c3aed"
+    };
+    
+    let submissions = JSON.parse(sessionStorage.getItem('counselor_submissions') || '[]');
+    
+    function saveSubmissions() {
+      sessionStorage.setItem('counselor_submissions', JSON.stringify(submissions));
+    }
+    
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.className = `toast ${type} show`;
+      setTimeout(() => {
+        toast.className = 'toast';
+      }, 3000);
+    }
+    
+    function renderSubmissions(data) {
+      const listContainer = document.getElementById('submissions-list');
+      
+      if (data.length === 0) {
+        listContainer.innerHTML = '<p class="text-gray-500 text-center py-8">No meeting requests yet</p>';
+        return;
+      }
+      
+      listContainer.innerHTML = data.map((submission, index) => `
+        <div class="border border-gray-200 rounded-lg p-6 hover:shadow-md transition-shadow" data-index="${index}">
+          <div class="flex justify-between items-start mb-4">
+            <div>
+              <h3 class="font-bold text-xl text-gray-800">${submission.student_name}</h3>
+              <p class="text-gray-600">ID: ${submission.student_id}</p>
+            </div>
+            <span class="px-3 py-1 rounded-full text-sm font-medium ${submission.status === 'pending' ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'}">
+              ${submission.status === 'pending' ? 'Pending' : 'Reviewed'}
+            </span>
+          </div>
+          
+          <div class="mb-4">
+            <p class="text-sm text-gray-600 mb-1">Counselor:</p>
+            <p class="font-semibold text-gray-800">${submission.counselor}</p>
+          </div>
+          
+          <div class="mb-4">
+            <p class="text-sm text-gray-600 mb-1">Situation:</p>
+            <p class="text-gray-800">${submission.situation}</p>
+          </div>
+          
+          <div class="text-sm text-gray-500 mb-4">
+            Submitted: ${new Date(submission.submitted_at).toLocaleString()}
+          </div>
+          
+          ${submission.status === 'pending' ? `
+            <button onclick="markAsReviewed(${index})" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-medium transition-colors">
+              Mark as Reviewed
+            </button>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+    
+    function markAsReviewed(index) {
+      if (submissions[index]) {
+        submissions[index].status = 'reviewed';
+        saveSubmissions();
+        renderSubmissions(submissions);
+        showToast('Marked as reviewed!', 'success');
+      }
+    }
+    
+    // Make function global for onclick
+    window.markAsReviewed = markAsReviewed;
+    
+    async function onConfigChange(config) {
+      document.getElementById('form-title').textContent = config.form_title || defaultConfig.form_title;
+      document.getElementById('form-description').textContent = config.form_description || defaultConfig.form_description;
+      document.getElementById('submit-text').textContent = config.submit_button_text || defaultConfig.submit_button_text;
+      
+      const gradientBg = document.querySelector('.gradient-bg');
+      gradientBg.style.background = `linear-gradient(135deg, ${config.primary_color || defaultConfig.primary_color} 0%, ${config.secondary_color || defaultConfig.secondary_color} 100%)`;
+      
+      const submitBtn = document.getElementById('submit-btn');
+      submitBtn.style.backgroundColor = config.button_color || defaultConfig.button_color;
+    }
+    
+    document.getElementById('meeting-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      
+      const submitBtn = document.getElementById('submit-btn');
+      const submitText = document.getElementById('submit-text');
+      const submitSpinner = document.getElementById('submit-spinner');
+      
+      submitBtn.disabled = true;
+      submitText.style.display = 'none';
+      submitSpinner.style.display = 'block';
+      
+      // Simulate brief loading
+      setTimeout(() => {
+        const formData = {
+          id: Date.now().toString(),
+          student_name: document.getElementById('student-name').value,
+          student_id: document.getElementById('student-id').value,
+          situation: document.getElementById('situation').value,
+          counselor: document.getElementById('counselor-select').value,
+          submitted_at: new Date().toISOString(),
+          status: 'pending'
+        };
+        
+        submissions.push(formData);
+        saveSubmissions();
+        renderSubmissions(submissions);
+        
+        submitBtn.disabled = false;
+        submitText.style.display = 'block';
+        submitSpinner.style.display = 'none';
+        
+        showToast('Meeting request submitted successfully!', 'success');
+        document.getElementById('meeting-form').reset();
+        document.getElementById('submissions-section').scrollIntoView({ behavior: 'smooth' });
+      }, 500);
+    });
+    
+    async function initialize() {
+      // Load existing submissions from session storage
+      renderSubmissions(submissions);
+      
+      if (window.elementSdk) {
+        window.elementSdk.init({
+          defaultConfig,
+          onConfigChange,
+          mapToCapabilities: (config) => ({
+            recolorables: [
+              { get: () => config.primary_color || defaultConfig.primary_color, set: (v) => { config.primary_color = v; window.elementSdk.setConfig({ primary_color: v }); } },
+              { get: () => config.secondary_color || defaultConfig.secondary_color, set: (v) => { config.secondary_color = v; window.elementSdk.setConfig({ secondary_color: v }); } },
+              { get: () => config.card_background || defaultConfig.card_background, set: (v) => { config.card_background = v; window.elementSdk.setConfig({ card_background: v }); } },
+              { get: () => config.text_color || defaultConfig.text_color, set: (v) => { config.text_color = v; window.elementSdk.setConfig({ text_color: v }); } },
+              { get: () => config.button_color || defaultConfig.button_color, set: (v) => { config.button_color = v; window.elementSdk.setConfig({ button_color: v }); } }
+            ],
+            borderables: [],
+            fontEditable: undefined,
+            fontSizeable: undefined
+          }),
+          mapToEditPanelValues: (config) => new Map([
+            ['form_title', config.form_title || defaultConfig.form_title],
+            ['form_description', config.form_description || defaultConfig.form_description],
+            ['submit_button_text', config.submit_button_text || defaultConfig.submit_button_text]
+          ])
+        });
+        
+        await onConfigChange(window.elementSdk.config);
+      }
+    }
+    
+    initialize();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9be78514b53af078',t:'MTc2ODUwMjYxOC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
